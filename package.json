@@ -58,6 +58,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
+    "@cloudflare/oxlint-config": "0.2.0",
     "@hegeldev/hegel": "0.6.2",
     "@oxlint/plugins": "1.95.0",
     "@types/node": "24.19.4",
