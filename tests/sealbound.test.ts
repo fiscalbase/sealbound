@@ -555,7 +555,7 @@ describe("what the second review found", () => {
 
   it("bytes made in another realm are bytes", () => {
     const foreign: unknown = vm.runInNewContext("new Uint8Array([1, 2, 3])");
-    expect(foreign instanceof Uint8Array).toBeFalsy();
+    expect(foreign).not.toBeInstanceOf(Uint8Array);
     const sealed = asBytes(foreign) ? sealer.seal(foreign, CONTEXT) : null;
     expect(sealed && opener.open(sealed, CONTEXT)).toStrictEqual(
       new Uint8Array([1, 2, 3])

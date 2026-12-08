@@ -1,7 +1,22 @@
+import cloudflare from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import vitest from "ultracite/oxlint/vitest";
+
+const additionalAntiSlop = {
+  ...antiSlop,
+  rules: Object.fromEntries(
+    Object.entries(antiSlop.rules ?? {}).filter(
+      ([rule]) =>
+        !rule.startsWith("anti-slop/") ||
+        !Object.hasOwn(
+          cloudflare.rules ?? {},
+          rule.replace("anti-slop/", "quality/")
+        )
+    )
+  ),
+};
 
 /** Paths nothing here writes by hand. */
 export const generated = [
@@ -12,7 +27,8 @@ export const generated = [
 ];
 
 export default defineConfig({
-  extends: [core, vitest, antiSlop],
+  extends: [{ ...cloudflare, overrides: [] }, core, vitest, additionalAntiSlop],
+  env: { ...cloudflare.env, ...core.env },
   ignorePatterns: [...(core.ignorePatterns ?? []), ...generated],
   options: {
     denyWarnings: true,
