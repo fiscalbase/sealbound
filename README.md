@@ -6,11 +6,11 @@
 
 [Package website](https://fiscalbase.io/open-source/sealbound)
 
-Your API can store a secret it can’t read back. Seal the value with a public key, save it in your database, and let a separate worker open it with the secret key and the original record’s context.
+Your API can store a secret it can’t read back. Seal the value with a public key, save it in your database, and let a separate worker open it with the secret key and the original record’s context. **Post-quantum secure by default since v2** using hybrid X-Wing (`ML-KEM-768` + `X25519`) inside RFC 9180 HPKE Base Mode, with seamless rotation from legacy v1 keys.
 
 [![npm](https://img.shields.io/npm/v/sealbound)](https://www.npmjs.com/package/sealbound) [![Downloads](https://img.shields.io/npm/dm/sealbound)](https://www.npmjs.com/package/sealbound) [![CI](https://github.com/fiscalbase/sealbound/actions/workflows/ci.yml/badge.svg)](https://github.com/fiscalbase/sealbound/actions/workflows/ci.yml) [![License](https://img.shields.io/npm/l/sealbound)](https://github.com/fiscalbase/sealbound/blob/main/LICENSE)
 
-[Seal and open](#use) · [Rotate keys](#rotate-keys) · [Threat model](#what-it-protects-and-what-it-doesnt) · [Wire format](#the-format)
+[Seal and open](#use) · [Rotate keys](#rotate-keys-and-upgrade-from-v1) · [Threat model](#what-it-protects-and-what-it-doesnt) · [Wire format](#the-format)
 
 ## Install
 
@@ -49,7 +49,7 @@ Store both fields of `stored` (`ciphertext` and `keyId`). Reconstruct the contex
 
 Choose this design when the service that collects a secret should be able to write it without reading it later. Decide separately how you authenticate writers and respond to an opener compromise.
 
-- **Reading the database isn't enough.** Someone who reads your database, or takes over a process that holds only the public key, learns nothing about the values but their length.
+- **Post-quantum secure by default since v2.** Reading your database—or compromising a process that holds only the public key—reveals nothing about stored values except their length, even against a future quantum computer ("harvest now, decrypt later"). Since v2, `generateKeys()` produces hybrid X-Wing (`ML-KEM-768` + `X25519`) keys sealed with RFC 9180 HPKE Base Mode (HKDF-SHA256 + ChaCha20Poly1305), protecting against quantum attacks while keeping classical X25519 security as a floor. Values sealed with v1 keys (classical X25519) remain readable and can be upgraded in place with `reseal`.
 - **A value can't be moved to another context.** Someone who can write to the database can't make one owner's value open as another's. Two values sealed for the same context can be swapped, so give each its own.
 - **An old value can be put back.** Someone who can write to the database can restore an earlier sealed value for the same context, such as a token you replaced, and it opens. If that matters, put a version or a date in the context.
 - **The public key lets anyone seal.** Whoever has the public key can seal a value of their own for any context, and with write access to the database can replace a stored secret with one they know. Keep the public key on your servers. The context stops a value from being moved; it doesn't prove who stored it.
@@ -58,7 +58,7 @@ Choose this design when the service that collects a secret should be able to wri
 - **Secrets stay in memory until the engine frees it.** JavaScript has no way to wipe a key or an opened value.
 - **JavaScript isn't constant-time.** The noble libraries aim for constant-time algorithms, but no JavaScript engine guarantees it. An attacker who can make your opener process many values of their choosing and time it precisely is outside what this protects against.
 
-The primitives (X25519, XSalsa20-Poly1305 and BLAKE2b) come from [noble-curves](https://github.com/paulmillr/noble-curves#security), [noble-ciphers](https://github.com/paulmillr/noble-ciphers#security) and [noble-hashes](https://github.com/paulmillr/noble-hashes#security), which have been audited by independent firms; each link lists its audits and what changed since. This library's own code has not been audited: that is how it puts those primitives together into a sealed box, the layout above and the key handling. The sealed box is checked against libsodium in the tests, in both directions.
+The primitives come from [noble-post-quantum](https://github.com/paulmillr/noble-post-quantum#security) (X-Wing / ML-KEM-768), [noble-curves](https://github.com/paulmillr/noble-curves#security) (X25519), [noble-ciphers](https://github.com/paulmillr/noble-ciphers#security) (ChaCha20-Poly1305 and legacy XSalsa20-Poly1305) and [noble-hashes](https://github.com/paulmillr/noble-hashes#security) (HKDF-SHA256, SHA-3 and BLAKE2b). `noble-curves`, `noble-ciphers` and `noble-hashes` have been audited by independent firms; `noble-post-quantum` has been self-audited and independently verified against NIST ACVP vectors, and hybrid X-Wing ensures classical security never falls below X25519. This library's own code has not been independently audited: that is the RFC 9180 HPKE Base Mode glue, the legacy libsodium sealed box, the layout below and the key handling. Both formats are checked against independent implementations (`@hpke/*` for v2 and `libsodium` for v1) in the tests, in both directions.
 
 ## Use
 
@@ -70,7 +70,7 @@ import { generateKeys } from "sealbound";
 const { publicKey, secretKey } = generateKeys();
 ```
 
-Keep the pair across restarts. Both keys are base64 strings suitable for environment variables. Give the public key to the servers that store secrets and the secret key only to what must read them. Don't ship the public key to browsers or apps: see [what it protects](#what-it-protects-and-what-it-doesnt).
+Keep the pair across restarts. Both keys are prefixed base64url strings suitable for environment variables (including Cloudflare Workers secrets): `publicKey` starts with `sb2pk_` (1,216 raw bytes, 1,628 characters) and `secretKey` starts with `sb2sk_` (32-byte seed, 49 characters). Give the public key to the servers that store secrets and the secret key only to what must read them. Don't ship the public key to browsers or apps: see [what it protects](#what-it-protects-and-what-it-doesnt).
 
 ### Seal
 
@@ -79,10 +79,10 @@ Keep the pair across restarts. Both keys are base64 strings suitable for environ
 ```typescript
 const sealer = createSealer(publicKey);
 const sealed = sealer.seal(bytes, ["user", "42", "api-token"]);
-// { ciphertext: Uint8Array, keyId: "9f2c41d07a3be865" }
+// { ciphertext: Uint8Array, keyId: "v2_9f2c41d07a3be865" }
 ```
 
-Both keys encode 32 bytes, so passing the wrong one is not a type error. A sealer built with the secret key produces values that cannot be opened. Name your variables so that can't happen.
+Passing a v2 secret key (`sb2sk_…`) to `createSealer` is refused with `"invalid_key"`. Legacy v1 public keys (32 bytes of standard base64) are also accepted and continue to seal v1 boxes.
 
 Store both fields. `seal` takes a `Uint8Array`; use `new TextEncoder().encode(text)` for a string.
 
@@ -107,7 +107,7 @@ const opener = createOpener({ secretKey });
 const bytes = opener.open(sealed, ["user", "42", "api-token"]);
 ```
 
-`opener.publicKey` is the public key that goes with the secret key, for the sealers.
+`opener.publicKey` is the public key that goes with the secret key, for the sealers. Both `secretKey` and `retiredSecretKeys` accept v2 keys (`sb2sk_…`) and legacy v1 keys (32 bytes of standard base64).
 
 `open` throws a `SealboundError` when the value can't be opened, with the reason in `reason`.
 
@@ -125,7 +125,7 @@ Every function checks what it is given and throws one too.
 | --- | --- |
 | `"invalid_value"` | The value to seal isn't a `Uint8Array`. |
 | `"invalid_context"` | The context is empty, has an empty part, isn't made of strings, or has a broken character (a lone surrogate). |
-| `"invalid_key"` | A key isn't 32 bytes of standard base64, or is a public key nothing can be sealed to. |
+| `"invalid_key"` | A key isn't a valid canonical v2 (`sb2pk_…` / `sb2sk_…`) or legacy v1 base64 key, or is a public key nothing can be sealed to. |
 | `"key_mismatch"` | `reseal` was given a sealer that doesn't seal with the opener's current key. |
 
 ### Store it as text
@@ -135,10 +135,12 @@ Every function checks what it is given and throws one too.
 For a text column, `encode` writes a sealed value as one string and `decode` reads it back.
 
 ```typescript
-encode(sealed); // "sb1.9f2c41d07a3be865.kX0rV2c8…"
+encode(sealed); // "sb2.v2_9f2c41d07a3be865.gmSFSS_v…"
 ```
 
-### Rotate keys
+Legacy v1 values encode with the `sb1.` prefix (`sb1.<keyId>.<base64url>`), and `decode` reads both `sb2.` and `sb1.`.
+
+### Rotate keys (and upgrade from v1)
 
 #### `reseal({ opener, sealer }, sealed, context): Sealed | null`
 
@@ -147,8 +149,10 @@ encode(sealed); // "sb1.9f2c41d07a3be865.kX0rV2c8…"
   <img src="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/key-rotation-light.svg" alt="Step 1: the opener holds the old key and the new one. Step 2: reseal moves each value onto the new key. Step 3: the old key is dropped." width="100%">
 </picture>
 
-1. Make a new key pair. Give the openers the new secret key, with the old one as retired: `createOpener({ secretKey: newSecret, retiredSecretKeys: [oldSecret] })`. Old and new values both open.
-2. Give the sealers the new public key.
+Rotating between v2 keys and upgrading stored v1 values onto a v2 post-quantum key use the same four steps:
+
+1. Make a new key pair with `generateKeys()`. Give the openers the new secret key, with the old one (v2 or legacy v1) as retired: `createOpener({ secretKey: newSecret, retiredSecretKeys: [oldSecret] })`. Old and new values both open.
+2. Give the sealers the new public key (`sb2pk_…`).
 3. Run `reseal` over every stored value and save what it returns. It returns `null` for a value already on the current key, and it opens each value it moved with the current key before returning it, so a rotation can't look finished while values stay behind: a sealer that isn't on the opener's current key is refused.
 4. When no stored value has the old `keyId`, drop the old key from the retired list.
 
@@ -172,40 +176,56 @@ for (const row of await db.select().from(tokens)) {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/inside-a-sealed-value-dark.svg">
-  <img src="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/inside-a-sealed-value-light.svg" alt="The ciphertext is a libsodium sealed box: a one-time public key, a tag, and the encrypted part, which holds a version byte, the hash of the context and the secret." width="100%">
+  <img src="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/inside-a-sealed-value-light.svg" alt="The ciphertext is an HPKE sealed box: an encapsulated key, a tag, and the encrypted part, which holds a version byte, the hash of the context and the secret." width="100%">
 </picture>
 
-A sealed value's `ciphertext` is a libsodium sealed box (`crypto_box_seal`) of:
+### v2 (post-quantum hybrid, default)
+
+A v2 `ciphertext` is `enc || ct` from single-shot **RFC 9180 HPKE Base Mode** (`mode = 0x00`) with:
+
+- **KEM:** X-Wing (`MLKEM768-X25519`, IANA `0x647a`, `draft-connolly-cfrg-xwing-kem` / `draft-ietf-hpke-pq`), `Nsk = 32`, `Npk = 1216`, `Nenc = 1120`
+- **KDF:** HKDF-SHA256 (`0x0001`)
+- **AEAD:** ChaCha20Poly1305 (`0x0003`)
+- **`info`:** ASCII bytes `sealbound/v2`
+- **`aad`:** empty (0 bytes)
+
+The AEAD plaintext is:
 
 | Bytes    | Content                            |
 | -------- | ---------------------------------- |
-| 1        | `0x01`, the version of this layout |
+| 1        | `0x02`, the version of this layout |
 | 32       | the context's digest               |
 | the rest | the value                          |
 
-The context's digest is BLAKE2b-256 of the ASCII bytes `sealbound/v1` followed, for each part, by the length of the part's UTF-8 bytes as a 32-bit big-endian integer and those bytes. A context has at least one part, and every part is a non-empty string of valid Unicode. One string is a context of that one part.
+The context's digest is BLAKE2b-256 of the ASCII bytes `sealbound/v2` followed, for each part, by the length of the part's UTF-8 bytes as a 32-bit big-endian integer and those bytes. A context has at least one part, and every part is a non-empty string of valid Unicode. One string is a context of that one part.
 
-`keyId` is BLAKE2b of the public key with an 8-byte digest, in lowercase hex: libsodium's `crypto_generichash(8, publicKey)`. It is not the first 8 bytes of a longer BLAKE2b digest, because the digest's length is part of what BLAKE2b hashes.
+`keyId` is `v2_` followed by BLAKE2b of the 1,216-byte public key with an 8-byte digest, in lowercase hex (`v2_<16 hex>`). Keys are encoded as `sb2pk_<unpadded base64url>` (public key, 1,216 bytes) and `sb2sk_<unpadded base64url>` (secret seed, 32 bytes).
 
-As text, a sealed value is `sb1.<keyId>.<ciphertext in base64url without padding>`. Only that exact text is read back: padding, capitals in the key id, or spare bits set in the last character are refused.
+As text, a v2 sealed value is `sb2.<keyId>.<ciphertext in base64url without padding>`. Only that exact canonical text is read back: padding, capitals in the key id, mismatched prefixes, or spare bits set in the last character are refused.
 
-To implement a compatible reader with libsodium:
+To implement a compatible v2 reader with any RFC 9180 HPKE library supporting X-Wing:
 
-1. `crypto_box_seal_open(ciphertext, publicKey, secretKey)`. A ciphertext is at least 81 bytes.
-2. Refuse what it returns if it is shorter than 33 bytes, or if its first byte isn't `0x01`.
-3. Compute the digest of the context you expect and compare it with bytes 1 to 32, in constant time. Refuse it if they differ.
-4. The rest is the value.
+1. Check `ciphertext.length >= 1169`. Split `enc = ciphertext[0..1120)` and `ct = ciphertext[1120..)`.
+2. Open with HPKE Base Mode (`0x647a`, `0x0001`, `0x0003`), `info = "sealbound/v2"`, empty `aad`.
+3. Refuse what it returns if it is shorter than 33 bytes, or if its first byte isn't `0x02`.
+4. Compute the v2 context digest you expect and compare it with bytes 1 to 32, in constant time. Refuse it if they differ.
+5. The rest is the value.
 
-Values sealed by any 1.x version keep opening in every later version, with one exception: 1.0.0 derived the box key wrongly on big-endian machines, so a value 1.0.0 sealed on one opens only with 1.0.0. Open such values with 1.0.0 and seal them again with a later version. A test opens a value that libsodium sealed, so the format can't drift without notice. A sealed value stored as its two fields carries no version outside the box; if the box itself ever changes, the key id's form will tell the two apart, and the text form will get a new prefix.
+### v1 (legacy libsodium, read and resealed)
+
+A legacy v1 `ciphertext` is a libsodium sealed box (`crypto_box_seal`, at least 81 bytes) of `0x01 || BLAKE2b-256("sealbound/v1" || len+parts) || value`. Its `keyId` is 8-byte BLAKE2b of the 32-byte X25519 public key in lowercase hex (`<16 hex>`), its keys are 32 bytes of standard base64, and its text form is `sb1.<keyId>.<ciphertext in base64url without padding>`.
+
+Values sealed by any released 1.x or 2.x version keep opening in every later version, with one historical exception: 1.0.0 derived the v1 box key wrongly on big-endian machines, so a value 1.0.0 sealed on one opens only with 1.0.0. Frozen test vectors sealed by `@hpke/*` (v2) and `libsodium` (v1) ensure neither format can drift without notice.
 
 ## Contributing
 
 ```bash
 pnpm install
+pnpm build        # builds dist/
 pnpm check        # format, lint and unused code
 pnpm check-types  # types
 pnpm test         # tests
-pnpm build        # builds dist/
+pnpm check-package # publint and attw
 ```
 
 Every change reaches `main` through a pull request. The repository's rules are in [AGENTS.md](https://github.com/fiscalbase/sealbound/blob/main/AGENTS.md), and [SECURITY.md](https://github.com/fiscalbase/sealbound/blob/main/SECURITY.md) says how to report a vulnerability.
