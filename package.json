@@ -1,21 +1,26 @@
 {
   "name": "sealbound",
-  "version": "1.0.5",
-  "description": "Store secrets in your own database: sealed with a public key, bound to what they belong to, with key rotation. libsodium sealed boxes on audited noble cryptography, for Node.js, Bun, Deno, browsers and Workers.",
+  "version": "2.0.0",
+  "description": "Store secrets in your own database: sealed with a post-quantum hybrid public key (HPKE X-Wing), bound to what they belong to, with key rotation. Pure TypeScript on noble cryptography, for Node.js, Bun, Deno, browsers and Workers.",
   "keywords": [
+    "chacha20-poly1305",
     "cloudflare workers",
     "crypto_box_seal",
     "encryption",
     "encryption at rest",
+    "hpke",
     "key rotation",
     "libsodium",
+    "ml-kem",
     "nacl",
     "noble",
+    "post-quantum",
     "public key encryption",
     "sealed box",
     "sealedbox",
     "secrets",
     "typescript",
+    "x-wing",
     "x25519",
     "xsalsa20-poly1305"
   ],
@@ -52,14 +57,18 @@
     "prepublishOnly": "pnpm audit --prod && pnpm build && pnpm check && pnpm check-types && pnpm test && pnpm check-package"
   },
   "dependencies": {
-    "@noble/ciphers": "^2.4.0",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0"
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.0",
+    "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "^0.8.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@cloudflare/oxlint-config": "0.2.0",
     "@hegeldev/hegel": "0.6.2",
+    "@hpke/chacha20poly1305": "1.8.1",
+    "@hpke/core": "1.10.1",
+    "@hpke/hybridkem-x-wing": "0.7.1",
     "@oxlint/plugins": "1.95.0",
     "@types/node": "24.19.4",
     "knip": "6.49.0",

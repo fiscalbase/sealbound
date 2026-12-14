@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0
+
+Post-quantum hybrid encryption by default, using RFC 9180 HPKE Base Mode with X-Wing (`ML-KEM-768` + `X25519`, IANA KEM `0x647a`), HKDF-SHA256 (`0x0001`) and ChaCha20Poly1305 (`0x0003`), via `@noble/post-quantum`.
+
+- `generateKeys` now returns prefixed base64url X-Wing keys (`sb2pk_…` for the 1,216-byte public key and `sb2sk_…` for the 32-byte secret seed). Passing a secret key to `createSealer` or a public key to `createOpener` is now refused as `invalid_key`.
+- v2 key ids are prefixed (`v2_<16 hex>`), and `encode` writes v2 values with the `sb2.` prefix (`sb2.<keyId>.<base64url>`).
+- Full backwards compatibility for v1 values and keys: `createOpener` accepts legacy v1 X25519 secret keys in `secretKey` or `retiredSecretKeys`, `createSealer` still accepts legacy v1 public keys, `encode` and `decode` handle both `sb1.` and `sb2.`, and `reseal` upgrades stored v1 values onto a v2 key using the standard rotation workflow.
+- Independent bidirectional oracle tests verify v2 against `@hpke/core`, `@hpke/hybridkem-x-wing` and `@hpke/chacha20poly1305`, alongside the existing `libsodium-wrappers` oracle and frozen v1 test vector.
+
 ## 1.0.5
 
 The README starts with a runnable seal/open example and explains the boundary between the writer and the worker. Package metadata now points to the Fiscalbase repository and library website. The API and sealed format are unchanged.
