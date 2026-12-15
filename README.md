@@ -176,7 +176,7 @@ for (const row of await db.select().from(tokens)) {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/inside-a-sealed-value-dark.svg">
-  <img src="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/inside-a-sealed-value-light.svg" alt="The ciphertext is an HPKE sealed box: an encapsulated key, a tag, and the encrypted part, which holds a version byte, the hash of the context and the secret." width="100%">
+  <img src="https://raw.githubusercontent.com/fiscalbase/sealbound/main/.github/diagrams/inside-a-sealed-value-light.svg" alt="The ciphertext is an HPKE X-Wing sealed box: a 1,120-byte encapsulated key, the ChaCha20-Poly1305 encrypted part (holding a 0x02 version byte, the 32-byte hash of the context and the secret), and a 16-byte tag." width="100%">
 </picture>
 
 ### v2 (post-quantum hybrid, default)
