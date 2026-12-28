@@ -5,15 +5,8 @@
   "projectTitle": "sealbound",
   "description": "Envelope-seal database secrets with post-quantum hybrid HPKE (X-Wing), bound to record context via AAD, with key rotation in pure TypeScript for Node.js, Bun, Deno, browsers, and Workers.",
   "branch": "main",
-  "excludeFolders": [
-    "test",
-    "tests",
-    "scripts"
-  ],
-  "excludeFiles": [
-    "LICENSE",
-    "pnpm-lock.yaml"
-  ],
+  "excludeFolders": ["test", "tests", "scripts"],
+  "excludeFiles": ["LICENSE", "pnpm-lock.yaml"],
   "rules": [
     "Bind every sealed secret to its owning tenant, table, and column via associated data (AAD) so ciphertexts cannot be transplanted across records.",
     "Keep private unsealing keys outside the database and rotate key versions gradually without re-encrypting every row at once.",
